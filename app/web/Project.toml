@@ -1,0 +1,8 @@
+[deps]
+HTTP  = "cd3eb016-35fb-5094-929b-558a96fad6f3"
+JSON3 = "0f8b85d8-7e73-4b43-9a2e-5b5756e80c8a"
+
+[compat]
+julia = "1.9"
+HTTP  = "1"
+JSON3 = "1"

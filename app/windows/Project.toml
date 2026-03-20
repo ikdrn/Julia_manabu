@@ -1,0 +1,6 @@
+[deps]
+Gtk = "4c0ca9eb-093a-5379-98c5-f87ac0bbbf44"
+
+[compat]
+julia = "1.9"
+Gtk   = "1"

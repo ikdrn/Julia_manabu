@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Julia 統計シミュレーター</title>
+  <!-- Chart.js: グラフ描画ライブラリ（CDN） -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    /* ─── リセット & ベース ─── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:       #0f1117;
+      --surface:  #1e2130;
+      --border:   #2d3250;
+      --accent:   #7c83fd;
+      --accent2:  #56cfb2;
+      --text:     #e8eaf6;
+      --muted:    #888faa;
+      --red:      #f07178;
+      --yellow:   #ffcb6b;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* ─── レイアウト ─── */
+    .container  { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+    .header     {
+      padding: 28px 0 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 32px;
+    }
+    .header h1  { font-size: 1.7rem; font-weight: 700; color: var(--accent); letter-spacing: -0.5px; }
+    .header p   { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+
+    .tabs       { display: flex; gap: 4px; margin-bottom: 28px; flex-wrap: wrap; }
+    .tab-btn    {
+      padding: 10px 22px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--muted);
+      border-radius: 8px; cursor: pointer; font-size: 0.9rem;
+      transition: all .2s;
+    }
+    .tab-btn:hover  { border-color: var(--accent); color: var(--text); }
+    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .panel      { display: none; }
+    .panel.active { display: block; }
+
+    .grid-2     { display: grid; grid-template-columns: 1fr 2fr; gap: 24px; }
+    @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    /* ─── カード ─── */
+    .card       {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+    }
+    .card h3    { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 18px; }
+
+    /* ─── フォーム要素 ─── */
+    label       { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; margin-top: 14px; }
+    label:first-child { margin-top: 0; }
+    input[type=number], input[type=range] {
+      width: 100%; padding: 9px 12px;
+      background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      font-size: 0.95rem;
+    }
+    input[type=range] { padding: 6px 0; cursor: pointer; }
+    .range-value { text-align: right; font-size: 0.85rem; color: var(--accent); font-weight: 600; }
+    button.run-btn {
+      width: 100%; margin-top: 20px; padding: 12px;
+      background: var(--accent); color: #fff;
+      border: none; border-radius: 8px;
+      font-size: 1rem; font-weight: 700; cursor: pointer;
+      transition: opacity .2s;
+    }
+    button.run-btn:hover   { opacity: 0.85; }
+    button.run-btn:disabled{ opacity: 0.4; cursor: not-allowed; }
+
+    /* ─── 統計バッジ ─── */
+    .stats-grid  { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 20px; }
+    .stat-badge  {
+      background: var(--bg);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 14px;
+    }
+    .stat-badge .key   { font-size: 0.75rem; color: var(--muted); }
+    .stat-badge .value { font-size: 1.2rem; font-weight: 700; color: var(--accent2); }
+
+    /* ─── π 結果 ─── */
+    .pi-result  { text-align: center; padding: 20px 0; }
+    .pi-big     { font-size: 2.8rem; font-weight: 800; color: var(--accent); letter-spacing: -1px; }
+    .pi-sub     { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+    .pi-error   { font-size: 1rem; color: var(--accent2); margin-top: 12px; }
+    .pi-error span { color: var(--red); }
+
+    /* ─── ステータス ─── */
+    .status     {
+      font-size: 0.82rem; padding: 8px 14px;
+      border-radius: 6px; margin-bottom: 16px;
+      background: var(--bg); border-left: 3px solid var(--accent);
+      color: var(--muted);
+    }
+    .status.error { border-left-color: var(--red); color: var(--red); }
+    .loading { animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    /* ─── フッター ─── */
+    footer { margin: 48px 0 24px; text-align: center; color: var(--muted); font-size: 0.8rem; }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <header class="header">
+    <h1>⚡ Julia 統計シミュレーター</h1>
+    <p>Julia の高速数値計算をブラウザで体験 — ダイス・正規分布・モンテカルロ π 推定</p>
+  </header>
+
+  <!-- タブ切り替え -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('dice')">🎲 ダイス</button>
+    <button class="tab-btn"        onclick="switchTab('normal')">📊 正規分布</button>
+    <button class="tab-btn"        onclick="switchTab('pi')">🔵 π 推定</button>
+  </div>
+
+  <!-- ── ダイス タブ ── -->
+  <div id="panel-dice" class="panel active">
+    <div class="grid-2">
+      <div class="card">
+        <h3>パラメーター</h3>
+        <label>面数 <span class="range-value" id="dice-faces-val">6</span></label>
+        <input type="range" id="dice-faces" min="2" max="100" value="6"
+               oninput="document.getElementById('dice-faces-val').textContent=this.value">
+        <label>試行回数 <span class="range-value" id="dice-trials-val">100,000</span></label>
+        <input type="range" id="dice-trials" min="1000" max="1000000" step="1000" value="100000"
+               oninput="document.getElementById('dice-trials-val').textContent=Number(this.value).toLocaleString()">
+        <button class="run-btn" id="dice-btn" onclick="runDice()">▶ シミュレーション実行</button>
+      </div>
+      <div>
+        <div id="dice-status" class="status" style="display:none"></div>
+        <div id="dice-stats" class="stats-grid" style="display:none"></div>
+        <div class="card">
+          <canvas id="dice-chart" height="280"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 正規分布 タブ ── -->
+  <div id="panel-normal" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h3>パラメーター</h3>
+        <label>平均 (μ)</label>
+        <input type="number" id="normal-mean" value="170" step="1">
+        <label>標準偏差 (σ)</label>
+        <input type="number" id="normal-std" value="6" step="0.5" min="0.01">
+        <label>サンプル数 <span class="range-value" id="normal-trials-val">100,000</span></label>
+        <input type="range" id="normal-trials" min="1000" max="1000000" step="1000" value="100000"
+               oninput="document.getElementById('normal-trials-val').textContent=Number(this.value).toLocaleString()">
+        <button class="run-btn" id="normal-btn" onclick="runNormal()">▶ シミュレーション実行</button>
+        <div style="margin-top:12px; font-size:0.8rem; color:var(--muted)">
+          例: 日本人男性の身長 (μ=170, σ=6) を変えてみよう
+        </div>
+      </div>
+      <div>
+        <div id="normal-status" class="status" style="display:none"></div>
+        <div id="normal-stats" class="stats-grid" style="display:none"></div>
+        <div class="card">
+          <canvas id="normal-chart" height="280"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── π 推定 タブ ── -->
+  <div id="panel-pi" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h3>パラメーター</h3>
+        <label>点の数 <span class="range-value" id="pi-trials-val">1,000,000</span></label>
+        <input type="range" id="pi-trials" min="1000" max="10000000" step="1000" value="1000000"
+               oninput="document.getElementById('pi-trials-val').textContent=Number(this.value).toLocaleString()">
+        <button class="run-btn" id="pi-btn" onclick="runPi()">▶ π を推定する</button>
+        <div style="margin-top:16px; padding:12px; background:var(--bg); border-radius:8px; font-size:0.82rem; color:var(--muted); line-height:1.7">
+          <strong style="color:var(--text)">仕組み</strong><br>
+          正方形の中にランダムに点を打ち、<br>
+          円の内側に入った点の割合 × 4 ≈ π<br><br>
+          点が多いほど π の近似精度が上がる！
+        </div>
+      </div>
+      <div>
+        <div id="pi-status" class="status" style="display:none"></div>
+        <div id="pi-result-area" style="display:none">
+          <div class="card" style="margin-bottom:16px">
+            <div class="pi-result">
+              <div class="pi-big" id="pi-value">-</div>
+              <div class="pi-sub">推定 π 値</div>
+              <div class="pi-error">誤差: <span id="pi-error">-</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <canvas id="pi-chart" height="280"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Powered by
+    <a href="https://julialang.org" target="_blank">Julia</a> +
+    <a href="https://github.com/JuliaWeb/HTTP.jl" target="_blank">HTTP.jl</a> +
+    <a href="https://www.chartjs.org" target="_blank">Chart.js</a>
+    — <a href="https://github.com/JuliaLang/julia" target="_blank">Julia は MIT ライセンス</a>
+  </footer>
+</div>
+
+<script>
+// ── API Base URL ──
+const API = '';  // 同一オリジン（サーバーと同じポート）
+
+// ── Chart インスタンス管理 ──
+const charts = {};
+
+// ── タブ切り替え ──
+function switchTab(name) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// ── ステータス表示 ──
+function showStatus(id, msg, isError=false) {
+  const el = document.getElementById(id);
+  el.style.display = 'block';
+  el.textContent = msg;
+  el.className = 'status' + (isError ? ' error' : '') + (msg.includes('中') ? ' loading' : '');
+}
+function hideStatus(id) { document.getElementById(id).style.display = 'none'; }
+
+// ── 統計バッジ描画 ──
+function renderStats(containerId, stats) {
+  const el = document.getElementById(containerId);
+  const items = [
+    { key: '平均', val: stats.mean },
+    { key: '中央値', val: stats.median },
+    { key: '標準偏差', val: stats.std },
+    { key: 'IQR', val: stats.iqr },
+    { key: '最小値', val: stats.min },
+    { key: '最大値', val: stats.max },
+  ];
+  el.innerHTML = items.map(i =>
+    `<div class="stat-badge"><div class="key">${i.key}</div><div class="value">${i.val}</div></div>`
+  ).join('');
+  el.style.display = 'grid';
+}
+
+// ── ヒストグラムグラフ描画 ──
+function renderHistogram(canvasId, label, histData, color) {
+  if (charts[canvasId]) charts[canvasId].destroy();
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  charts[canvasId] = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: histData.labels,
+      datasets: [{
+        label: label,
+        data: histData.freqs.map(f => (f * 100).toFixed(3)),
+        backgroundColor: color + '99',
+        borderColor: color,
+        borderWidth: 1,
+        borderRadius: 3,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { labels: { color: '#888faa', font: { size: 11 } } },
+        tooltip: {
+          callbacks: {
+            label: ctx => ` ${ctx.raw}% (${histData.counts[ctx.dataIndex].toLocaleString()} 件)`
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#666', maxTicksLimit: 12 }, grid: { color: '#2d3250' } },
+        y: {
+          ticks: { color: '#666', callback: v => v + '%' },
+          grid: { color: '#2d3250' }
+        }
+      }
+    }
+  });
+}
+
+// ── 折れ線グラフ描画（π 収束） ──
+function renderLineChart(canvasId, convergenceData) {
+  if (charts[canvasId]) charts[canvasId].destroy();
+  const ctx = document.getElementById(canvasId).getContext('2d');
+
+  const xs = convergenceData.map(d => d[0]);
+  const ys = convergenceData.map(d => d[1]);
+  const piLine = convergenceData.map(() => Math.PI);
+
+  charts[canvasId] = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: xs.map(x => x.toLocaleString()),
+      datasets: [
+        {
+          label: '推定 π',
+          data: ys,
+          borderColor: '#7c83fd',
+          backgroundColor: 'transparent',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.3,
+        },
+        {
+          label: '真の π (3.14159...)',
+          data: piLine,
+          borderColor: '#f07178',
+          backgroundColor: 'transparent',
+          borderWidth: 1.5,
+          borderDash: [6, 3],
+          pointRadius: 0,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { labels: { color: '#888faa', font: { size: 11 } } }
+      },
+      scales: {
+        x: {
+          ticks: { color: '#666', maxTicksLimit: 8 },
+          grid: { color: '#2d3250' },
+          title: { display: true, text: '点の数', color: '#666' }
+        },
+        y: {
+          ticks: { color: '#666' },
+          grid: { color: '#2d3250' },
+          title: { display: true, text: 'π の推定値', color: '#666' }
+        }
+      }
+    }
+  });
+}
+
+// ── API 呼び出し共通 ──
+async function callApi(path, body) {
+  const res = await fetch(API + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// ────────────────────────────────────────────────────────────
+// ダイスシミュレーション
+// ────────────────────────────────────────────────────────────
+async function runDice() {
+  const faces  = parseInt(document.getElementById('dice-faces').value);
+  const trials = parseInt(document.getElementById('dice-trials').value);
+  const btn    = document.getElementById('dice-btn');
+
+  btn.disabled = true;
+  showStatus('dice-status', `⏳ ${faces}面ダイス × ${trials.toLocaleString()}回 を計算中...`);
+
+  try {
+    const t0   = performance.now();
+    const data = await callApi('/api/simulate/dice', { faces, trials, bins: Math.min(faces, 50) });
+    const ms   = (performance.now() - t0).toFixed(1);
+
+    hideStatus('dice-status');
+    showStatus('dice-status',
+      `✓ 完了（サーバー側計算: ${ms}ms | Julia で ${trials.toLocaleString()} 回の乱数生成）`);
+
+    renderStats('dice-stats', data.stats);
+    renderHistogram('dice-chart', data.label, data.histogram, '#7c83fd');
+  } catch (e) {
+    showStatus('dice-status', `エラー: ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ────────────────────────────────────────────────────────────
+// 正規分布シミュレーション
+// ────────────────────────────────────────────────────────────
+async function runNormal() {
+  const mean_v = parseFloat(document.getElementById('normal-mean').value);
+  const std_v  = parseFloat(document.getElementById('normal-std').value);
+  const trials = parseInt(document.getElementById('normal-trials').value);
+  const btn    = document.getElementById('normal-btn');
+
+  if (std_v <= 0) {
+    showStatus('normal-status', '標準偏差は正の値にしてください', true);
+    return;
+  }
+
+  btn.disabled = true;
+  showStatus('normal-status', `⏳ 正規分布 N(${mean_v}, ${std_v}²) × ${trials.toLocaleString()} サンプルを計算中...`);
+
+  try {
+    const t0   = performance.now();
+    const data = await callApi('/api/simulate/normal', { mean: mean_v, std: std_v, trials, bins: 40 });
+    const ms   = (performance.now() - t0).toFixed(1);
+
+    hideStatus('normal-status');
+    showStatus('normal-status', `✓ 完了（${ms}ms）`);
+
+    renderStats('normal-stats', data.stats);
+    renderHistogram('normal-chart', data.label, data.histogram, '#56cfb2');
+  } catch (e) {
+    showStatus('normal-status', `エラー: ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ────────────────────────────────────────────────────────────
+// モンテカルロ π 推定
+// ────────────────────────────────────────────────────────────
+async function runPi() {
+  const trials = parseInt(document.getElementById('pi-trials').value);
+  const btn    = document.getElementById('pi-btn');
+
+  btn.disabled = true;
+  showStatus('pi-status', `⏳ ${trials.toLocaleString()} 点でモンテカルロ π 推定中...`);
+
+  try {
+    const t0   = performance.now();
+    const data = await callApi('/api/simulate/pi', { trials });
+    const ms   = (performance.now() - t0).toFixed(1);
+
+    hideStatus('pi-status');
+    showStatus('pi-status', `✓ 完了（${ms}ms | ${trials.toLocaleString()} 点使用）`);
+
+    // π 表示
+    document.getElementById('pi-value').textContent = data.pi_estimate.toFixed(7);
+    document.getElementById('pi-error').textContent =
+      data.error.toExponential(4) + ` (${(data.error / Math.PI * 100).toFixed(5)}%)`;
+    document.getElementById('pi-result-area').style.display = 'block';
+
+    // 収束グラフ
+    renderLineChart('pi-chart', data.convergence);
+  } catch (e) {
+    showStatus('pi-status', `エラー: ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── ページ読み込み時に初回実行 ──
+window.addEventListener('load', () => { runDice(); });
+</script>
+</body>
+</html>
